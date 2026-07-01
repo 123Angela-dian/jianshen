@@ -1,0 +1,120 @@
+// Prisma schema — 健康测评系统
+// 4 张表:User(会话/用户) / Assessment(数据记录) / AssessmentResult(计算结果,被鉴权保护)
+//        / Subscription(订阅信息)
+// 设计取舍:把"计算结果"单独成表,因为它正是被订阅鉴权保护/脱敏的载体,
+// 分离后脱敏返回与结果重算都更干净,且 Assessment(原始输入)与结果生命周期解耦。
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Gender {
+  male
+  female
+}
+
+enum Goal {
+  lose_weight
+  maintain_weight
+  gain_muscle
+}
+
+enum WorkoutFrequency {
+  sedentary // 几乎不运动
+  light // 每周 1-2 次
+  moderate // 每周 3-4 次
+  active // 每周 5-6 次
+  very_active // 每天 / 运动员
+}
+
+// funnel 步骤(用于进度恢复:前端据此跳到下一步)
+enum FunnelStep {
+  gender
+  goal
+  body_metrics
+  workout_frequency
+  completed
+}
+
+enum AssessmentStatus {
+  in_progress
+  completed
+}
+
+enum SubscriptionStatus {
+  none
+  active
+}
+
+// 用户/会话表:id 即返回给前端的 sessionId(随机 UUID)
+model User {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  assessment   Assessment?
+  subscription Subscription?
+}
+
+// 数据记录表:funnel 收集的原始输入 + 进度状态(字段可空以支持分步保存)
+model Assessment {
+  id     String @id @default(uuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  gender           Gender?
+  goal             Goal?
+  age              Int?
+  heightCm         Float?
+  weightKg         Float?
+  targetWeightKg   Float?
+  workoutFrequency WorkoutFrequency?
+
+  currentStep FunnelStep       @default(gender)
+  status      AssessmentStatus @default(in_progress)
+  version     Int              @default(0) // 乐观并发计数
+
+  result AssessmentResult?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
+
+// 计算结果表(与 Assessment 1:1)。projectionCurve / predictedDate 为受保护字段。
+model AssessmentResult {
+  id           String     @id @default(uuid())
+  assessmentId String     @unique
+  assessment   Assessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+
+  bmi                 Float
+  bmiCategory         String
+  bmr                 Float
+  tdee                Float
+  recommendedCalories Int
+  predictedDate       DateTime // 受保护:预计达成目标日期
+  projectionCurve     Json // 受保护:每周体重预测曲线点
+
+  createdAt DateTime @default(now())
+}
+
+// 订阅信息表(与 User 1:1)
+model Subscription {
+  id     String @id @default(uuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  status        SubscriptionStatus @default(none)
+  plan          String?
+  provider      String?
+  transactionId String?
+  paidAt        DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}

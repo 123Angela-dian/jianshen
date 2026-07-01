@@ -1,0 +1,25 @@
+# 本地开发 + 集成测试用 Postgres。
+# 启动:docker compose up -d   (需先打开 Docker Desktop)
+# 会自动创建两个库:aihealthy(开发) 与 aihealthy_test(测试)
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: aihealthy-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: aihealthy
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./scripts/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pgdata:
